@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx'
 import XLSXStyle from 'xlsx-js-style'
 import { NusaworkService } from './nusawork'
+import { SimasService } from './simas'
 import { migratePhoto } from './drive-minio'
 
 const DATE_FMT = 'DD/MM/YYYY'
@@ -14,7 +15,8 @@ const rows = XLSX.utils.sheet_to_json<any[]>(ws, { header: 1 })
 const dataRows = rows.slice(1) as any[][]
 
 type BookRecord = {
-  serialNumber: string
+  code: string
+  id: string
   email: string
   employeeId: string
   tanggalPinjam: number | null
@@ -38,7 +40,8 @@ for (const row of dataRows) {
 
   if (!recordMap.has(key)) {
     recordMap.set(key, {
-      serialNumber,
+      code: serialNumber,
+      id: '',
       email,
       employeeId: '',
       tanggalPinjam: null,
@@ -85,6 +88,30 @@ for (const record of recordMap.values()) {
   record.employeeId = emailToEmployeeId.get(record.email) ?? record.email
 }
 
+// Fetch asset id dari Simas untuk setiap code unik
+const simas = new SimasService()
+const codeToAssetId = new Map<string, string>()
+
+const uniqueCodes = [...new Set([...recordMap.values()].map(r => r.code))]
+console.log(`\nFetching asset IDs for ${uniqueCodes.length} books...`)
+
+await Promise.all(
+  uniqueCodes.map(async (code) => {
+    try {
+      const asset = await simas.getAssetByCode(code)
+      codeToAssetId.set(code, asset?.id ? String(asset.id) : code)
+      console.log(` ✓ ${code} → ${asset?.id}`)
+    } catch {
+      console.warn(` ✗ ${code} → fallback to code`)
+      codeToAssetId.set(code, code)
+    }
+  })
+)
+
+for (const record of recordMap.values()) {
+  record.id = codeToAssetId.get(record.code) ?? record.code
+}
+
 // Migrate foto dari Google Drive ke MinIO
 console.log('\nMigrating photos to MinIO...')
 await Promise.all(
@@ -94,7 +121,7 @@ await Promise.all(
       migratePhoto(record.fotoPinjam).catch(() => ''),
       migratePhoto(record.fotoPengembalian).catch(() => ''),
     ])
-    console.log(` ✓ ${record.serialNumber} / ${record.employeeId}`)
+    console.log(` ✓ ${record.id} / ${record.employeeId}`)
     record.fotoPinjam = fotoPinjam
     record.fotoPengembalian = fotoPengembalian
   })
@@ -102,14 +129,14 @@ await Promise.all(
 
 // Build output rows
 const output: any[][] = [
-  ['Serial Number', 'Employee Id', 'tanggal pinjam', 'foto pinjam', 'tanggal pengembalian', 'foto pengembalian', 'link goodread'],
+  ['Id', 'Employee Id', 'tanggal pinjam', 'foto pinjam', 'tanggal pengembalian', 'foto pengembalian', 'link goodread'],
 ]
 
 for (const record of recordMap.values()) {
   if (!record.tanggalPinjam && !record.fotoPinjam) continue
 
   output.push([
-    record.serialNumber,
+    record.id,
     record.employeeId,
     record.tanggalPinjam ?? '',
     record.fotoPinjam,
@@ -147,7 +174,7 @@ for (let i = 1; i < output.length; i++) {
 }
 
 newWs['!cols'] = [
-  { wch: 16 },  // Serial Number
+  { wch: 10 },  // Id
   { wch: 14 },  // Employee Id
   { wch: 18 },  // tanggal pinjam
   { wch: 60 },  // foto pinjam

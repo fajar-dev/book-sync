@@ -15,5 +15,12 @@ export const config = {
         apiUrl: process.env.NUSAWORK_API_URL || '',
         clientId: process.env.NUSAWORK_CLIENT_ID || '',
         clientSecret: process.env.NUSAWORK_CLIENT_SECRET || '',
-    }
+    },
+    database: {
+        host: process.env.DB_HOST || '127.0.0.1',
+        port: Number(process.env.DB_PORT) || 3306,
+        user: process.env.DB_USER || 'root',
+        pass: process.env.DB_PASS || '',
+        name: process.env.DB_NAME || 'be_stock',
+    },
 }
